@@ -10,7 +10,8 @@ import { Panel, h } from './base.js';
 //   now playing    -> title, theme · batch (tap: full prompt, Broken buttons)
 //   ⏮ ⏯ ⏭          -> 👎 ⏯ +30 ⏭ 👍
 //   spectrum       -> the audio panel's own spectrum (also moved over)
-// then a thin time line with a tick (seek) and tonight's render run.
+// then a thin time line with a tick (seek), tonight's render run and the
+// ComfyUI chip (tap: a sheet to stop or start the headless ComfyUI).
 //
 // Feedback: finished -> completed, ⏭ -> skipped (with position), 👍 toggles
 // like, 👎 dislikes and moves on. Nothing plays until the first tap (or a
@@ -89,7 +90,8 @@ export class AcePanel extends Panel {
     ui.runFill = h('i');
     ui.runBar = h('div', { class: 'meter ace-run-bar' }, ui.runFill);
     ui.runBtn = h('button', { class: 'btn ghost ace-run-btn', onClick: () => this.toggleRun() });
-    ui.tonight = h('div', { class: 'ace-tonight' }, h('div', { class: 'ace-run-text' }, ui.runLabel, ui.runBar), ui.runBtn);
+    ui.comfyBtn = h('button', { class: 'btn ghost ace-comfy', 'aria-label': 'ComfyUI', onClick: () => this.showComfy() }, h('span', { class: 'dot' }), h('span', { text: 'Comfy' }));
+    ui.tonight = h('div', { class: 'ace-tonight' }, h('div', { class: 'ace-run-text' }, ui.runLabel, ui.runBar), ui.runBtn, ui.comfyBtn);
 
     ui.overlay = h('div', { class: 'ace-overlay', hidden: true, onClick: (e) => { if (e.target === ui.overlay) this.closeOverlay(); } });
     this.root = h('div', { class: 'audio ace' },
@@ -383,14 +385,57 @@ export class AcePanel extends Panel {
           h('button', { class: 'btn', text: 'Studio ↗', onClick: () => { this.closeOverlay(); this.action('openStudio', { track_id: t.track_id }); } }))));
   }
 
+  // --- ComfyUI sheet -----------------------------------------------------------------
+
+  // Stop / Start sit behind a sheet: stopping mid-run stalls tonight's renders.
+  showComfy() {
+    this.ui.comfyHead = h('b', { text: 'ComfyUI' });
+    this.ui.comfyText = h('div', { class: 'ace-facts' });
+    this.ui.comfyActions = h('div', { class: 'ace-sheet-actions' });
+    this.openOverlay(h('div', { class: 'ace-sheet' },
+      h('div', { class: 'ace-sheet-head' }, this.ui.comfyHead, h('button', { class: 'btn ghost', text: '✕', onClick: () => this.closeOverlay() })),
+      this.ui.comfyText, this.ui.comfyActions));
+    this.comfySheet = true;
+    this.renderComfySheet(this.state?.data || {});
+  }
+
+  renderComfy(d) {
+    const c = d.comfy || {};
+    this.ui.comfyBtn.dataset.state = c.state || 'unknown';
+    if (this.comfySheet) this.renderComfySheet(d);
+  }
+
+  renderComfySheet(d) {
+    const ui = this.ui;
+    const c = d.comfy || {};
+    const run = d.run;
+    const rendering = run && ['running', 'planning'].includes(run.state);
+    const lines = {
+      up: 'Running (headless, task "Doomgen ComfyUI").',
+      down: 'Stopped. Night runs wait until it is back.',
+      stopping: 'Stopping…',
+      starting: 'Starting… (takes up to a minute)',
+      unknown: 'Checking…',
+    };
+    ui.comfyText.textContent = (lines[c.state] || c.state) + (c.error ? ` · ${c.error}` : '')
+      + (c.state === 'up' && rendering ? ' A render run is going: stopping fails its current take.' : '');
+    const btn = (text, cls, action) => h('button', { class: `btn ${cls}`, text, onClick: () => this.action(action) });
+    const actions = !c.control ? [h('span', { class: 'ace-broken-label', text: 'Control is off (ace.comfy.control)' })]
+      : c.state === 'up' ? [btn('Stop ComfyUI', 'danger', 'comfyStop')]
+      : c.state === 'down' ? [btn('Start ComfyUI', 'primary', 'comfyStart')]
+      : [];
+    ui.comfyActions.replaceChildren(...actions);
+  }
+
   openOverlay(content) {
+    this.comfySheet = false;
     this.ui.overlay.replaceChildren(content);
     this.ui.overlay.hidden = false;
     clearTimeout(this.overlayIdle);
     this.overlayIdle = setTimeout(() => this.closeOverlay(), 30000);
   }
 
-  closeOverlay() { this.ui.overlay.hidden = true; this.ui.overlay.replaceChildren(); clearTimeout(this.overlayIdle); }
+  closeOverlay() { this.comfySheet = false; this.ui.overlay.hidden = true; this.ui.overlay.replaceChildren(); clearTimeout(this.overlayIdle); }
 
   toggleRun() {
     const run = this.state?.data?.run;
@@ -405,6 +450,7 @@ export class AcePanel extends Panel {
     const online = !!d.online;
     this.renderSources(d);
     this.renderTonight(d);
+    this.renderComfy(d);
     this.runCommand(d.command);
 
     // First contact: queue a track (paused) so ▶ plays at once.

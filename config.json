@@ -48,12 +48,18 @@
       "width": 280
     }
   ],
+  "faces": {
+    "system": [
+      "weather"
+    ]
+  },
   "slack": {
     "channels": [
       "general"
     ],
     "previewMessages": 5,
-    "activeDays": 14
+    "activeDays": 14,
+    "markReadHotkey": "Ctrl+Alt+K"
   },
   "calendar": {
     "calendars": [
@@ -77,7 +83,8 @@
     "teamDomains": [],
     "autoSummarizeProspectsOverChars": 1500,
     "summaryModel": "claude-haiku-4-5",
-    "summaryMaxInputChars": 12000
+    "summaryMaxInputChars": 12000,
+    "markReadHotkey": "Ctrl+Alt+E"
   },
   "unreadAlert": {
     "enabled": true,
@@ -132,8 +139,58 @@
       "diskRed": 95
     }
   },
+  "weather": {
+    "location": "",
+    "units": "auto",
+    "also": [],
+    "snapBackSeconds": 120,
+    "pollMinutes": 15
+  },
   "ace": {
     "url": "http://127.0.0.1:7788",
     "source": "unheard"
+  },
+  "zen": {
+    "on": false,
+    "replaces": [
+      "timers",
+      "audio",
+      "system"
+    ],
+    "videos": [
+      "https://www.youtube.com/watch?v=M8UdxpCgLys",
+      "https://www.youtube.com/watch?v=KrqUvB77mNM",
+      "https://www.youtube.com/watch?v=srOHzkuxTBs",
+      "https://www.youtube.com/watch?v=zjhjKuGpeHc",
+      "https://www.youtube.com/watch?v=0-LsW8Twpc0",
+      "https://www.youtube.com/watch?v=5p5h6sqZxBE",
+      "https://www.youtube.com/watch?v=f_Ptd18o2A4",
+      "https://www.youtube.com/watch?v=RvBX_MgMT70",
+      "https://www.youtube.com/watch?v=ZpZLD69Vw8g",
+      "https://www.youtube.com/watch?v=M8UdxpCgLys&t=16214s",
+      "https://www.youtube.com/watch?v=yCRSZLQxX9E",
+      "https://www.youtube.com/watch?v=keiLeS0z3Fk",
+      "https://www.youtube.com/watch?v=ZWyv_w_cFiw",
+      "https://www.youtube.com/watch?v=yhkA7RpWW4w",
+      "https://www.youtube.com/watch?v=H5cJ7Zfqb8I",
+      "https://www.youtube.com/watch?v=ikCZLTMdjzI",
+      "https://www.youtube.com/watch?v=dmZ6yZ7iLDE",
+      "https://www.youtube.com/watch?v=myCDiarj5Oo",
+      "https://www.youtube.com/watch?v=VimTMPNjVPM",
+      "https://www.youtube.com/watch?v=-Rq6TrSqx4o",
+      "https://www.youtube.com/watch?v=mziYYqzlfi8",
+      "https://www.youtube.com/watch?v=-uCR-BedioU",
+      "https://www.youtube.com/watch?v=u2J9XQ0TUZI",
+      "https://www.youtube.com/watch?v=aqnwGc8xLRQ"
+    ],
+    "account": "",
+    "fit": "cover",
+    "muted": false,
+    "hotkey": "Ctrl+Alt+Z",
+    "hotkeys": {
+      "next": "Ctrl+Alt+N",
+      "forward": "Ctrl+Alt+F"
+    },
+    "forwardSeconds": 60
   }
 }

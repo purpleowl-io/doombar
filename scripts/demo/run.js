@@ -5,7 +5,8 @@
 //   electron scripts/demo/run.js setup <outDir>       setup window: accounts, sign-in, calendars
 //
 // The dashboard run boots the real app (main/index.js) with the Slack, Email and
-// Calendar services swapped for scripts/demo/fixtures.js, audio on the mock
+// Calendar services (and ACE, the audio panel's back face) swapped for
+// scripts/demo/fixtures.js, audio on the mock
 // backend, and its own throwaway data folder and config, so it runs beside an
 // installed Doombar and never touches its accounts, database or settings. On the
 // strip it covers the real dashboard for about 20 s, then quits.
@@ -36,7 +37,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log('[demo]', ...a);
 
 // The config the demo runs on: always business hours (no after-hours dim, no
-// blanking), every panel in its normal view, no ACE face on the audio panel.
+// blanking), every panel in its normal view. The ACE face is on the audio
+// panel's back; the stills flip to it at the end.
 const demoConfig = {
   display: {
     theme: 'oled', darkTheme: 'oled', lightTheme: 'daylight',
@@ -58,7 +60,7 @@ const demoConfig = {
   views: { calendar: 'normal', slack: 'normal', email: 'normal', audio: 'normal' },
   audio: { visual: 'spectrum', vizColor: 'sustain' },
   accounts: [],
-  ace: null,
+  ace: { url: 'http://127.0.0.1:7788', source: 'unheard' },
 };
 fs.writeFileSync(process.env.DOOMBAR_CONFIG, JSON.stringify(demoConfig, null, 2));
 
@@ -68,9 +70,9 @@ else runDashboard();
 // --- dashboard ---------------------------------------------------------------
 
 function runDashboard() {
-  // Swap the three account-backed services before main/index.js requires them.
+  // Swap the account-backed services and ACE before main/index.js requires them.
   const fixtures = require('./fixtures');
-  for (const [file, cls] of [['slack', 'SlackService'], ['email', 'EmailService'], ['calendar', 'CalendarService']]) {
+  for (const [file, cls] of [['slack', 'SlackService'], ['email', 'EmailService'], ['calendar', 'CalendarService'], ['ace', 'AceService']]) {
     const p = require.resolve(path.join(repo, 'services', file));
     const m = new Module(p);
     m.filename = p; m.loaded = true; m.exports = { [cls]: fixtures[cls] };
@@ -143,6 +145,17 @@ async function script(win) {
   await js(win, `window.dashboard.action('config', 'setTheme', { theme: 'daylight' })`);
   await wait(1800);
   await shot(win, 'dashboard-light.png');
+
+  // The ACE face, then its ComfyUI sheet (cropped to the panel, dark theme).
+  await js(win, `window.dashboard.action('config', 'setTheme', { theme: 'oled' })`);
+  await js(win, `window.dashboard.action('config', 'setView', { panel: 'audio', view: 'ace' })`);
+  await wait(1800);
+  const audio = await js(win, `(() => { const r = document.querySelector('.panel-audio').getBoundingClientRect(); return { x: Math.floor(r.x), y: Math.floor(r.y), width: Math.ceil(r.width), height: Math.ceil(r.height) }; })()`);
+  await shot(win, 'ace.png', audio);
+  await js(win, `document.querySelector('.panel-audio .ace-comfy').click()`);
+  await wait(600);
+  await shot(win, 'ace-comfy.png', audio);
+  await js(win, `window.dashboard.action('config', 'setView', { panel: 'audio', view: 'normal' })`);
   app.quit();
 }
 

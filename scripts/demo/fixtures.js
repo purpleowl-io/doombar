@@ -1,5 +1,5 @@
 'use strict';
-// Made-up Slack, Email and Calendar services for screenshots and recordings
+// Made-up Slack, Email, Calendar and ACE services for screenshots and recordings
 // (scripts/demo/run.js). Same state shapes as the real services, no network,
 // no accounts. Every company and person here is fictional; times are relative
 // to now so the countdown and the unread tint look live.
@@ -110,6 +110,57 @@ function calendar() {
   };
 }
 
+// --- ACE (doomgen player) ----------------------------------------------------
+
+// A silent WAV of the track's length (3 kHz, 8-bit: ~1 MB) so the time line
+// shows the real duration; nothing plays in the demo.
+function silence(seconds) {
+  const rate = 3000, body = rate * seconds;
+  const b = Buffer.alloc(44 + body, 0x80);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + rate * seconds, 4); b.write('WAVEfmt ', 8);
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34);
+  b.write('data', 36); b.writeUInt32LE(rate * seconds, 40);
+  return `data:audio/wav;base64,${b.toString('base64')}`;
+}
+
+const TRACKS = [
+  { track_id: 't1', title: 'Glass Harbor', theme_name: 'Night Drive', batch_title: 'Night Drive (Oct 7)', duration_s: 247, keyscale: 'D minor', bpm: 92, model: 'ace-step-v1',
+    tags: 'synthwave, warm analog pads, gated drums, slow build, rain on a windshield, instrumental' },
+  { track_id: 't2', title: 'Paper Lanterns', theme_name: 'Lo-fi Desk', batch_title: 'Lo-fi Desk (Oct 7)', duration_s: 198, keyscale: 'F major', bpm: 78, model: 'ace-step-v1',
+    tags: 'lo-fi hip hop, dusty piano, vinyl crackle, brushed snare, mellow bass, instrumental' },
+  { track_id: 't3', title: 'Coldframe', theme_name: 'Focus Ambient', batch_title: 'Focus Ambient (Oct 6)', duration_s: 312, keyscale: 'A minor', bpm: 60, model: 'ace-step-v1',
+    tags: 'ambient, slow evolving drones, soft granular textures, no percussion, instrumental' },
+];
+
+// Comfy state lives in the closure so Stop / Start in the sheet flip it.
+class AceFixture extends Service {
+  constructor() {
+    super('ace', {});
+    let i = 0;
+    const track = (t) => ({ ...t, audio_url: silence(t.duration_s), cover_url: '' });
+    const comfy = (state) => this.setState({ comfy: { ...this.state.comfy, state } });
+    const flip = (busy, end, ms) => { comfy(busy); setTimeout(() => comfy(end), ms); return { ok: true }; };
+    this.actions = {
+      ...inert(['event', 'setSource', 'hotkey', 'pauseRun', 'resumeRun', 'openStudio']),
+      next: async () => ({ track: track(TRACKS[i++ % TRACKS.length]) }),
+      track: async ({ id }) => ({ track: track(TRACKS.find((t) => t.track_id === id) || TRACKS[0]) }),
+      comfyStop: async () => flip('stopping', 'down', 1500),
+      comfyStart: async () => flip('starting', 'up', 6000),
+    };
+  }
+  async onStart() {
+    this.setState({
+      base: 'http://127.0.0.1:7788', online: true, source: 'unheard', queued: 0, next: null,
+      sources: { total: 412, unheard: 37, liked: 58, radio: 412, themes: [
+        { theme_id: 'night-drive', name: 'Night Drive', tracks: 141 }, { theme_id: 'lofi-desk', name: 'Lo-fi Desk', tracks: 163 }, { theme_id: 'focus-ambient', name: 'Focus Ambient', tracks: 108 },
+      ] },
+      run: { run_id: 'r1', state: 'running', started_at: ago(95), progress: { done: 23, total: 40, rejected: 2, failed: 0 } },
+      comfy: { state: 'up', control: true, error: null },
+    });
+  }
+}
+
 // Taps on rows do nothing harmful: actions are accepted and ignored.
 const inert = (names) => Object.fromEntries(names.map((n) => [n, async () => ({ ok: true })]));
 
@@ -117,5 +168,6 @@ module.exports = {
   SlackService: class extends Fixture { constructor() { super('slack', slack, inert(['markRead', 'open', 'expand'])); } },
   EmailService: class extends Fixture { constructor() { super('email', email, inert(['markRead', 'archive', 'open', 'summarize'])); } },
   CalendarService: class extends Fixture { constructor() { super('calendar', calendar, inert(['join', 'open', 'snooze'])); } },
+  AceService: AceFixture,
   WORK, M365, PERSONAL,
 };

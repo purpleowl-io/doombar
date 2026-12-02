@@ -11,11 +11,17 @@ import { AudioPanel } from './panels/audio.js';
 import { SystemPanel } from './panels/system.js';
 import { AcePanel } from './panels/ace.js';
 import { AudioAcePanel } from './panels/audio-ace.js';
+import { WeatherPanel } from './panels/weather.js';
+import { FacesPanel } from './panels/faces.js';
+import { ZenPanel } from './panels/zen.js';
 
 // With an `ace` config section the audio panel carries the ACE player on its
 // back (header tap flips); `ace` also works as a panel of its own.
 const AudioOrFlip = function (name, cfg) { return cfg.ace ? new AudioAcePanel(name, cfg) : new AudioPanel(name, cfg); };
-const PANELS = { slack: SlackPanel, calendar: CalendarPanel, email: EmailPanel, timers: TimersPanel, audio: AudioOrFlip, system: SystemPanel, ace: AcePanel };
+const PANELS = { slack: SlackPanel, calendar: CalendarPanel, email: EmailPanel, timers: TimersPanel, audio: AudioOrFlip, system: SystemPanel, ace: AcePanel, weather: WeatherPanel, zen: ZenPanel };
+const ZEN_REPLACES = ['timers', 'audio', 'system'];
+// Panels whose header tap already cycles their own views; they take no faces.
+const OWN_VIEWS = new Set(['slack', 'email', 'calendar', 'audio']);
 const MIN_WIDTH = 160;          // config width units (≈ px on the 2560 strip)
 const LONG_PRESS_MS = 600;
 const EDIT_IDLE_MS = 20000;
@@ -25,11 +31,24 @@ const blank = document.getElementById('blank');
 const doneBtn = document.getElementById('edit-done');
 const editBar = document.getElementById('edit-bar');
 const picker = document.getElementById('theme-picker');
+const zenBtn = document.getElementById('zen-toggle');
 const mounted = new Map(); // name -> { panel, unsubscribe }
 let layout = [];           // [{ panel, width }] in display order, the renderer's working copy
 let config = null;
 
 // --- layout ---------------------------------------------------------------------
+
+// config faces.<panel>: panels on that panel's back (FacesPanel, header tap flips).
+function facesOf(cfg, name) {
+  if (OWN_VIEWS.has(name)) return [];
+  const list = Array.isArray(cfg.faces?.[name]) ? cfg.faces[name] : [];
+  return [...new Set(list)].filter((f) => f !== name && PANELS[f] && !OWN_VIEWS.has(f));
+}
+
+function makePanel(name, faces, cfg) {
+  if (!faces.length) return new PANELS[name](name, cfg);
+  return new FacesPanel(name, cfg, [name, ...faces].map((n) => [n, PANELS[n]]));
+}
 
 function applyColumns() {
   grid.style.gridTemplateColumns = layout.map((l) => `${l.width || 1}fr`).join(' ');
@@ -39,24 +58,45 @@ function applyColumns() {
 // Mount new panels, drop removed ones, and put the rest in order. Panels that
 // merely moved or changed width keep their DOM and subscription, so a saved
 // layout coming back from main does not flash.
+// Zen mode (config zen.on, services/zen.js): the panels in zen.replaces give
+// their columns to one Zen panel, placed where the first of them was. The saved
+// layout is untouched, so leaving zen puts everything back.
+const zenOn = (cfg) => !!cfg?.zen?.on;
+function shownLayout(cfg) {
+  const base = (cfg.layout || []).filter((l) => PANELS[l.panel] && l.panel !== 'zen').map((l) => ({ panel: l.panel, width: l.width || 1 }));
+  if (!zenOn(cfg)) return base;
+  const hide = new Set(Array.isArray(cfg.zen.replaces) ? cfg.zen.replaces : ZEN_REPLACES);
+  const out = [];
+  let zen = null;
+  for (const l of base) {
+    if (!hide.has(l.panel)) { out.push(l); continue; }
+    if (!zen) { zen = { panel: 'zen', width: 0 }; out.push(zen); }
+    zen.width += l.width;
+  }
+  if (!zen) out.push({ panel: 'zen', width: Math.max(MIN_WIDTH, Math.round(base.reduce((s, l) => s + l.width, 0) / 2)) });
+  return out;
+}
+
 function buildLayout(cfg) {
-  const next = (cfg.layout || []).filter((l) => PANELS[l.panel]).map((l) => ({ panel: l.panel, width: l.width || 1 }));
+  const next = shownLayout(cfg);
+  grid.classList.toggle('zen-on', zenOn(cfg));
   const names = new Set(next.map((l) => l.panel));
-  for (const [name, { unsubscribe, panel }] of mounted) {
-    if (names.has(name)) continue;
-    unsubscribe(); panel.el.remove(); mounted.delete(name);
+  const facesKey = (name) => facesOf(cfg, name).join(',');
+  for (const [name, { unsubscribe, panel, faces }] of mounted) {
+    if (names.has(name) && faces === facesKey(name)) continue;
+    unsubscribe(); panel.destroy?.(); panel.el.remove(); mounted.delete(name);
   }
   for (const item of next) {
     let entry = mounted.get(item.panel);
     if (!entry) {
       let panel;
-      try { panel = new PANELS[item.panel](item.panel, cfg); }
+      try { panel = makePanel(item.panel, facesOf(cfg, item.panel), cfg); }
       catch (e) { panel = new Panel(item.panel, cfg); panel.showError(`panel failed to load: ${e.message}`); }
       const unsubscribe = window.dashboard.subscribe(item.panel, (state) => {
         try { panel.receive(state); } catch (e) { console.error(item.panel, e); panel.showError(e.message); }
       });
       panel.snoozedUntil = snoozedUntil;
-      entry = { panel, unsubscribe };
+      entry = { panel, unsubscribe, faces: facesKey(item.panel) };
       mounted.set(item.panel, entry);
     }
     grid.appendChild(entry.panel.el); // appendChild on an existing child moves it
@@ -70,6 +110,8 @@ window.dashboard.subscribe('config', (state) => {
   config = state.data;
   if (state.theme) applyTheme(state.theme);
   if (!editing) buildLayout(config);
+  zenBtn.hidden = !config.zen;
+  zenBtn.classList.toggle('primary', zenOn(config));
   for (const { panel } of mounted.values()) { panel.config = config; panel.configChanged(); }
   document.documentElement.style.setProperty('--dim', String(config.display?.afterHoursDim ?? 0.45));
 });
@@ -98,10 +140,16 @@ function setEditing(on) {
   grid.classList.toggle('editing', on);
   editBar.hidden = !on;
   clearTimeout(editIdle);
+  mounted.get('zen')?.panel.setCovered(on); // the video would sit on top of the edit bar
   if (on) { touchEdit(); positionHandles(); }
   else if (config) buildLayout(config); // pick up anything main saved meanwhile
 }
 doneBtn.addEventListener('click', () => setEditing(false));
+// Zen mode on/off (also zen.hotkey, and ✕ on the Zen panel).
+zenBtn.addEventListener('click', () => {
+  setEditing(false);
+  window.dashboard.action('zen', 'toggle').then((r) => { if (r && r.error) console.warn('zen toggle failed:', r.error); });
+});
 editBar.addEventListener('pointerdown', () => touchEdit());
 
 // --- theme ----------------------------------------------------------------------
@@ -176,7 +224,7 @@ function unitsPerPx() {
 }
 
 function startResize(e) {
-  if (!editing) return;
+  if (!editing || zenOn(config)) return;
   const hd = e.currentTarget;
   const i = handles.indexOf(hd);
   const left = layout[i]; const right = layout[i + 1];
@@ -209,6 +257,7 @@ grid.addEventListener('pointerdown', (e) => {
   if (!head || e.target.closest('.handle')) return;
   const el = head.parentElement;
   if (!editing) { armLongPress(e, head); return; }
+  if (zenOn(config)) { touchEdit(); return; } // zen: the edit bar only, no rearranging
   startDrag(e, el);
 });
 

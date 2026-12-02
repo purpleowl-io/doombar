@@ -54,10 +54,10 @@ Standalone runs only see secrets from `.env.local` / the environment (no safeSto
 
 ## Screenshots and demo data
 
-`scripts/demo/` regenerates everything in `docs/media/` with made-up data (fictional companies and people, times relative to now). It boots the real app with the Slack, Email and Calendar services swapped for `scripts/demo/fixtures.js`, audio on the mock backend, and a throwaway data folder and config, so it runs beside an installed Doombar without touching its accounts or settings. With the strip attached it covers the real dashboard for about 20 s, then quits.
+`scripts/demo/` regenerates everything in `docs/media/` with made-up data (fictional companies and people, times relative to now). It boots the real app with the Slack, Email, Calendar and ACE services swapped for `scripts/demo/fixtures.js`, audio on the mock backend, and a throwaway data folder and config, so it runs beside an installed Doombar without touching its accounts or settings. With the strip attached it covers the real dashboard for about 20 s, then quits.
 
 ```bash
-npx electron scripts/demo/run.js dashboard docs/media   # strip stills + calendar flip frames
+npx electron scripts/demo/run.js dashboard docs/media   # strip stills, calendar flip frames, ACE face + ComfyUI sheet
 node scripts/demo/encode.js docs/media ffmpeg           # frames -> calendar-flip*.mp4 / .gif (needs ffmpeg)
 npx electron scripts/demo/run.js setup docs/media       # setup window: accounts, sign-in, calendars
 ```
@@ -76,13 +76,23 @@ scripts/      setup.js, setup-slack.js, dump.js, win-audio.ps1 (audio fallback b
 config.json   layout, channels, calendars, sender list, presets, thresholds; hot-reloaded
 ```
 
-Adding a panel: one service file, one panel file, register both in `main/index.js` and `renderer/app.js`, add it to `layout` in config.
+Adding a panel: one service file, one panel file, register both in `main/index.js` and `renderer/app.js`, add it to `layout` in config. To put it on the back of another panel instead of giving it a column, list it in `faces` (see Weather).
 
 ### Rearranging on the strip
 
 Long-press any panel header (0.6 s) to unlock the layout. Drag a header to reorder, drag the accent bar in a gap to resize the two panels beside it, then tap **Done** (or wait 20 s). The result is written to `layout` in `config.json` by main after validation, so hand-edits and touch edits share one source of truth. Panel bodies ignore taps while unlocked.
 
 The edit bar at the bottom also holds the theme picker: six palettes (Midnight, Nord, Rosé, OLED dark; Daylight, Paper light). With **Auto** on, the strip follows Windows' app mode and a swatch tap sets the dark or light pick (solid ring = showing now, dashed = the other pick). Turn Auto off and a swatch pins that theme. Saved to `display.theme` / `darkTheme` / `lightTheme`.
+
+### Zen mode
+
+Nothing but a video: while `zen.on`, the panels in `zen.replaces` (default Timers, Audio, System) give their columns to one Zen panel that plays the YouTube links in `zen.videos`, in order, looping. Turn it on with the **Zen** button in the edit bar (long-press a header) or `zen.hotkey` (Ctrl+Alt+Z; `""` disables); leave with ✕ in the Zen header, the same button, or the hotkey. The header also has previous, play/pause and next; taps on the picture reach YouTube's own controls. The saved layout is untouched, and the layout cannot be rearranged while zen is on.
+
+Links can be watch, `youtu.be`, embed, shorts or live URLs, or bare video ids. A `t=` / `start=` time is kept, so one long stream can appear twice at different places; playlist and radio parameters are dropped. Videos that refuse to play embedded are skipped.
+
+The video is a `WebContentsView` that main (`services/zen.js`) lays over the panel, in its own persistent browser session (`persist:zen`). To play without ads, sign that session in to the YouTube Premium account once: while it is signed out the Zen header shows **Sign in**, which opens a Google sign-in window on the main display, pre-filled with `zen.account`. The mail/calendar OAuth sign-in of the same account does not carry over, because YouTube playback needs browser cookies. If the session turns out to belong to a different account than `zen.account`, the button reads **Switch account** and starts the session clean.
+
+`zen.fit` is `cover` (default: fill the panel, cropping top and bottom of a 16:9 picture) or `contain` (whole picture, black bars). `zen.muted: true` plays silently. When the strip blanks, the picture hides and the sound keeps playing. The after-hours dim does not reach the video. `DOOMBAR_ZEN_DEBUG=1` logs the player state every second.
 
 ### Timers
 
@@ -94,7 +104,13 @@ Tap the device name to switch the default output (`IPolicyConfig`, the same call
 
 ### ACE player
 
-The back of the Audio panel: tap the Audio header to flip to it and back (`views.audio`: `normal` | `ace`, `renderer/panels/audio-ace.js`); without an `ace` config section Audio is a plain panel, and `ace` can still be a layout column of its own. Plays tracks from the Doomgen server (`doomgen/`, `ace.url`, default `http://127.0.0.1:7788`); `services/ace.js` holds the `/ws` connection and queues play events while the server is down, `renderer/panels/ace.js` owns the `<audio>` element and registers with the Media Session API. Chips pick the source (Unheard, Liked, Radio, a theme); tap the prompt excerpt for the full prompt and the **Broken: Hiss / Noise / Garble** buttons. Nothing plays until the first tap or media key. Global hotkeys (`ace.hotkeys`): Ctrl+Alt+L like, Ctrl+Alt+D dislike (and next), Ctrl+Alt+B broken (moved to `_rejected`, re-rendered, and next). Below 420 px the panel drops the cover and counts.
+The back of the Audio panel: tap the Audio header to flip to it and back (`views.audio`: `normal` | `ace`, `renderer/panels/audio-ace.js`); without an `ace` config section Audio is a plain panel, and `ace` can still be a layout column of its own. Plays tracks from the Doomgen server (`doomgen/`, `ace.url`, default `http://127.0.0.1:7788`); `services/ace.js` holds the `/ws` connection and queues play events while the server is down, `renderer/panels/ace.js` owns the `<audio>` element and registers with the Media Session API. Chips pick the source (Unheard, Liked, Radio, a theme); tap the prompt excerpt for the full prompt and the **Broken: Hiss / Noise / Garble** buttons. Nothing plays until the first tap or media key. Global hotkeys (`ace.hotkeys`): Ctrl+Alt+L like, Ctrl+Alt+D dislike (and next), Ctrl+Alt+B broken (moved to `_rejected`, re-rendered, and next). Below 420 px the panel drops the cover and counts. The **Comfy** chip in the Tonight row shows whether the headless ComfyUI (`ace.comfy.url`, default `http://127.0.0.1:8188`) answers; tap it for a sheet with **Stop ComfyUI** / **Start ComfyUI**. Stop ends the "Doomgen ComfyUI" task (`ace.comfy.task`) and its supervisor tree, since the supervisor restarts a bare ComfyUI; Start runs the task again. It is back at the next logon either way. `ace.comfy.control: false` leaves only the status; `ace.comfy.mock: true` (or `DOOMBAR_COMFY=mock`) fakes it all, to try the sheet without stopping anything.
+
+### Weather
+
+The back of the System panel: tap the System header to flip to it and back. Current conditions, the next 18 hours as a temperature curve, and the week as range bars on a shared scale (the dot is the current temperature). Data from [Open-Meteo](https://open-meteo.com) (no key), polled every `weather.pollMinutes` (15). The place is `weather.latitude` + `weather.longitude` if set, else `weather.location` geocoded (`"Phoenix"`, or `"Springfield, Illinois"` to pick among same-named places), else the city in `display.timezone`. `weather.units` is `auto` (°F / mph in the US, °C / km/h elsewhere), `fahrenheit` or `celsius`. `weather.also` adds up to four more places under the forecast, each a name (`"Tel Aviv"`) or `{ "location" | "latitude" + "longitude", "label" }`: name, local time (ticking), current conditions and today's high/low, in the main place's units. Tap a row to make that place the detailed one (its curve and week in its own local times, with its clock under the temperature); the main place moves into the rows, and the panel snaps back to it `weather.snapBackSeconds` (120) after the last tap on it. A place that cannot be found or fetched shows as unavailable without affecting the rest; the week drops whole days at its end to make room. Place and units changes apply on the hot reload.
+
+Back faces in general: `faces.<panel>` lists panels that sit on that panel's back (default `{ "system": ["weather"] }`). A header tap cycles front → each face → front, saved as `views.<panel>` (`normal` or the face's name); the header shows the face that is up. Each face is an ordinary panel with its own service (`renderer/panels/faces.js` hosts them), so adding another means writing the panel and service as usual and appending its name to the list. Panels whose header tap already cycles views (Slack, Email, Calendar, Audio) can neither carry nor be faces. `"faces": { "system": [] }` turns Weather off. Adding or removing a face needs a restart to start or stop its service.
 
 ### Theme and after hours
 
@@ -130,6 +146,7 @@ From a source checkout use `npm run setup -- <flags>`, and set `DOOMBAR_CONFIG=%
 | `DOOMBAR_KIOSK=1` / `0` | force kiosk on / off regardless of display match |
 | `DOOMBAR_DEBUG=1` | debug logging to console |
 | `DOOMBAR_AUDIO_BACKEND=powershell` / `koffi` / `mock` | pick the audio backend; `mock` fakes devices, meter and now-playing so the panel renders on a non-Windows box |
+| `DOOMBAR_COMFY=mock` | fake the ACE panel's ComfyUI status and Stop / Start (no probe, no processes touched); same as `ace.comfy.mock: true` |
 | `DOOMBAR_SCREENSHOT=/path.png` | capture the window after 6 s and quit |
 | `DOOMBAR_SCREENSHOT_JS="..."` | JavaScript run in the renderer 2 s before the capture (open a drawer, select a timer) |
 | `DOOMBAR_DATA`, `DOOMBAR_CONFIG` | data dir / config file overrides |
@@ -149,6 +166,7 @@ From a source checkout use `npm run setup -- <flags>`, and set `DOOMBAR_CONFIG=%
 - The setup window (`--setup`) also edits dashboard settings: Slack channels (listed live from Slack), email customer/prospect senders, mail/calendar accounts, calendars and colours (listed live from every account), theme, and the visualizer. Saves go through `main/settings.js` validation into the user `config.json`; Slack, calendar and email re-resolve on the hot reload without a restart. In a source checkout that file is the repo's `config.json` (`DOOMBAR_CONFIG` redirects it).
 - Unread tint: Slack and Email panels warm while anything is unread, from amber when the oldest unread item arrives to red at `unreadAlert.redAfterMinutes` (30), then breathe slowly between two reds from `pulseAfterMinutes` (60). Age comes from the message time (Slack: oldest held message after `last_read`; Email: oldest unread in the list). Reading everything clears it; `enabled: false` turns it off. Editable in `--setup`. The breathing pauses while the strip is blanked. `unreadAlert.sweep` adds a soft light sweep across the panel header when new unread arrives, repeated as a reminder. Timing, all in seconds: `sweepSeconds` (1.1, one crossing), `sweepEverySeconds` (30, reminder gap while amber), `sweepEveryBreathingSeconds` (12, gap once breathing; the gap slides between the two as the panel reddens), `breatheSeconds` (3.5, each half of the breathing blend). Hot-reloaded like the rest of the config.
 - Alert snooze: `unreadAlert.snoozeHotkey` (global, `Ctrl+Alt+S`; `""` disables) silences the unread tint and header sweeps on every panel for `unreadAlert.snoozeMinutes` (30); pressing it again wakes them early. Snoozed panels with unread items show `🔕 12m` in the header. The snooze lives in main, so a renderer reload keeps it; an app restart clears it.
+- Other global hotkeys (`""` disables any of them): `zen.hotkeys.next` (`Ctrl+Alt+N`) plays the next Zen video and `zen.hotkeys.forward` (`Ctrl+Alt+F`) skips ahead `zen.forwardSeconds` (60); `slack.markReadHotkey` (`Ctrl+Alt+K`) marks every unread channel the panel shows as read (quiet channels are left alone); `email.markReadHotkey` (`Ctrl+Alt+E`) marks every loaded unread message read, in every account.
 - Handled mail: an unread email stops counting towards the tint once someone on the team has dealt with it: a later message in its thread from `email.teamDomains` (e.g. `example.com`, subdomains included) or sent from this mailbox, or a change to its user labels since Doombar first saw it (label baselines are kept in the db). The row stays unread and shows `↩ Name` or `🏷 labelled`. Replies only count if they reach this mailbox (you are on the thread).
 - Email summaries: `email.summaryContext` is an optional sentence appended to the summariser prompt saying who reads the inbox (for example "The reader runs a small consultancy."). Model: `email.summaryModel`.
 - Handled Slack: the same for Slack channels with customers in them (Slack Connect users from another workspace, or guests of this one; bots are ignored). Once a member of this workspace posts after the customer's last message, the channel stops counting toward the tint, sweep and mention highlight. It stays unread and shows `↩ Name`. A new customer message makes it alert again. Only the held preview messages (`slack.previewMessages`, 5) are checked, and channels with no customer message among them alert on every unread message, as before.

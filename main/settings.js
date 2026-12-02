@@ -12,6 +12,14 @@ const VIEWS = ['normal', 'focus', 'more'];            // per-panel view, cycled 
 const PANEL_VIEWS = { slack: VIEWS, email: VIEWS, calendar: VIEWS, audio: ['normal', 'ace'] };
 const HEX = /^#[0-9a-f]{6}$/i;
 
+// config faces.<panel>: other panels on that panel's back, flipped to by a header
+// tap (views.<panel>: 'normal' or a face name). Panels that cycle views of their
+// own take none and are none. Mirrors facesOf in renderer/app.js.
+function panelFaces(faces, panel) {
+  if (PANEL_VIEWS[panel] || !faces || !Array.isArray(faces[panel])) return [];
+  return [...new Set(faces[panel])].filter((f) => typeof f === 'string' && /^[a-z]+$/.test(f) && f !== panel && !PANEL_VIEWS[f]);
+}
+
 const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const hex = (v) => (HEX.test(str(v)) ? str(v).toLowerCase() : null);
 
@@ -36,7 +44,7 @@ function set(out, section, key, value) {
   (out[section] ||= {})[key] = value;
 }
 
-function sanitizeSettings(p) {
+function sanitizeSettings(p, { faces } = {}) {
   if (!p || typeof p !== 'object') return null;
   const out = {};
 
@@ -106,6 +114,10 @@ function sanitizeSettings(p) {
 
   if (p.views && typeof p.views === 'object') {
     for (const [panel, views] of Object.entries(PANEL_VIEWS)) if (views.includes(p.views[panel])) set(out, 'views', panel, p.views[panel]);
+    for (const panel of Object.keys(faces || {})) {
+      const views = ['normal', ...panelFaces(faces, panel)];
+      if (views.length > 1 && views.includes(p.views[panel])) set(out, 'views', panel, p.views[panel]);
+    }
   }
 
   if (p.display) {
@@ -119,4 +131,4 @@ function sanitizeSettings(p) {
   return Object.keys(out).length ? out : null;
 }
 
-module.exports = { sanitizeSettings, VIZ_COLORS, VISUALS };
+module.exports = { sanitizeSettings, panelFaces, VIZ_COLORS, VISUALS };

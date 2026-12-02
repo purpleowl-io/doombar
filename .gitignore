@@ -1,16 +1,53 @@
+# Dependencies and build output
 node_modules/
 dist/
-.env.local
+out/
+*.tsbuildinfo
+.npm/
+.eslintcache
+coverage/
+
+# Secrets (normally under %APPDATA%\doombar, but never commit stray copies)
 .env
-data/
-*.log
-doomgen/
-
-CLAUDE.md
-
-# local secrets and state (normally under %APPDATA%\doombar, but never commit stray copies)
 .env.*
+!.env.example
 secrets.json
+credentials*.json
+token*.json
+*.pem
+*.key
+*.pfx
+
+# Local state and logs
+data/
+logs/
+*.log
 *.sqlite
 *.sqlite-*
+*.db
+*.db-*
+*.bak
 *.bak-*
+*.tmp
+*.orig
+
+# Demo recording intermediates (scripts/demo/run.js writes them; encode.js turns
+# them into the tracked MP4 and GIF)
+docs/media/frames/
+
+# Separate project and local-only notes
+doomgen/
+CLAUDE.md
+.claude/
+
+# Editors and OS
+.vscode/
+.idea/
+*.code-workspace
+*.swp
+*~
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store

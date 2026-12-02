@@ -281,6 +281,19 @@ class SlackService extends Service {
       ch.unread = 0; ch.mentioned = false; ch.lastRead = latest ? latest.ts : ch.lastRead;
       this.publish();
     },
+    // Global hotkey (slack.markReadHotkey): every unread channel the panel shows
+    // (quiet ones, hidden outside "more", are left alone).
+    markAllRead: async () => {
+      const days = Number(this.cfg.activeDays ?? 14);
+      const cutoff = days > 0 ? Date.now() - days * 86400000 : -Infinity;
+      const unread = [...this.channels.values()].filter((c) => c.unread > 0 && c.messages.length && c.messages[c.messages.length - 1].time >= cutoff);
+      let failed = 0;
+      for (const ch of unread) {
+        try { await this.actions.markRead({ channel: ch.id }); } catch (e) { failed++; this.log.warn(`mark read failed for ${ch.name}: ${e.data?.error || e.message}`); }
+      }
+      this.log.info(`marked ${unread.length - failed} channel(s) read`);
+      return { ok: true, count: unread.length - failed };
+    },
     open: async ({ channel }) => {
       await this.openExternal(`slack://channel?team=${this.me.teamId}&id=${channel}`);
     },

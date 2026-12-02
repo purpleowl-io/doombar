@@ -447,6 +447,47 @@ body.blanked .panel.unread-alert.pulsing { animation-play-state: paused; }
 .stat .v small + small { margin-left: 8px; }
 .stat.gpu .spark { height: 56px; }
 
+/* Weather (the back of System by default: faces.system) ---------------------- */
+.wx { display: flex; flex-direction: column; gap: 10px; padding: 8px 16px; overflow: hidden; height: 100%; }
+.wx-hero { display: flex; align-items: center; gap: 12px; }
+.wx-icon { font-size: 52px; line-height: 1; }
+.wx-now { min-width: 0; }
+.wx-temp { font-size: 48px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.wx-label { font-size: 17px; color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-facts { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 15px; color: var(--fg-dim); font-variant-numeric: tabular-nums; }
+.wx-hourly { display: flex; flex-direction: column; gap: 2px; flex: 0 0 auto; }
+.wx-curve { height: 40px; }
+.wx-ticks { display: grid; grid-template-columns: repeat(6, 1fr); }
+.wx-tick { display: flex; flex-direction: column; align-items: center; gap: 1px; font-variant-numeric: tabular-nums; }
+.wx-tick .k { font-size: 13px; color: var(--fg-faint); }
+.wx-tick .i { font-size: 18px; line-height: 1.2; }
+.wx-tick .t { font-size: 15px; font-weight: 600; }
+.wx-tick .p, .wx-day .p { font-size: 12px; color: var(--accent-2); }
+/* Column wrap: days that do not fit wrap into a clipped second column, so the
+   week loses whole days at the end rather than showing half a row. */
+.wx-week { display: flex; flex-direction: column; flex-wrap: wrap; align-content: flex-start; flex: 1 1 auto; min-height: 0; overflow: hidden; border-top: 1px solid var(--line); padding-top: 4px; }
+.wx-day { width: 100%; display: grid; grid-template-columns: 48px 26px 30px 34px 1fr 34px; align-items: center; gap: 4px; min-height: 34px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.wx-day .d { color: var(--fg-dim); }
+.wx-day .i { font-size: 18px; text-align: center; }
+.wx-day .lo { color: var(--fg-dim); text-align: right; }
+.wx-day .hi { font-weight: 600; }
+.wx-day .range { position: relative; height: 6px; border-radius: 3px; background: var(--panel-2); margin: 0 4px; }
+.wx-day .range i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(90deg, var(--accent-2), var(--amber)); }
+.wx-day .range b { position: absolute; top: -3px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--fg); border: 2px solid var(--panel); }
+.wx-also { flex: 0 0 auto; display: flex; flex-direction: column; border-top: 1px solid var(--line); padding-top: 4px; }
+/* Two lines: name, then local time and today's range; icon and temp span both. */
+.wx-other { display: grid; grid-template-columns: 1fr 30px 44px; grid-template-rows: auto auto; align-content: center; align-items: center; column-gap: 6px; min-height: 56px; border-radius: 8px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.wx-other .n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-other .s { grid-row: 2; display: flex; gap: 10px; font-size: 13px; color: var(--fg-dim); white-space: nowrap; overflow: hidden; }
+.wx-other .r { color: var(--fg-faint); }
+.wx-other .i { grid-row: 1 / 3; grid-column: 2; font-size: 22px; text-align: center; }
+.wx-other .t { grid-row: 1 / 3; grid-column: 3; font-size: 20px; font-weight: 600; text-align: right; }
+.wx-other:active { background: var(--panel-2); }
+.wx-other.err { grid-template-columns: 1fr auto; }
+.wx-local { font-size: 14px; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-other .e { font-size: 13px; color: var(--amber); }
+.wx-place { flex: 0 0 auto; font-size: 13px; color: var(--fg-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 /* Layout editing (long-press a header) --------------------------------------- */
 .grid.editing .panel { border-color: var(--line); }
 .grid.editing .panel-head { cursor: grab; background: var(--panel-2); touch-action: none; }
@@ -457,6 +498,22 @@ body.blanked .panel.unread-alert.pulsing { animation-play-state: paused; }
 .handle::after { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 88px; margin: -44px 0 0 -4px; border-radius: 4px; background: var(--accent); opacity: .85; }
 .handle.active::after { opacity: 1; height: 100%; top: 0; margin-top: 0; }
 .grid.editing .handle { display: block; }
+/* Zen mode: one column stands in for several, so the layout is not editable. */
+.grid.zen-on.editing .handle { display: none; }
+.grid.zen-on.editing .panel-head { cursor: default; }
+.grid.zen-on.editing .panel-title::before { content: none; }
+.panel.zen .panel-head { gap: 4px; padding-right: 6px; }
+.panel.zen .panel-title { flex: 0 0 auto; margin-right: 8px; }
+.panel.zen .panel-updated { display: none; }
+.panel.zen .panel-dot { margin: 0 12px 0 8px; }
+.panel.zen .panel-head .btn { min-height: 54px; flex: 0 0 auto; font-size: 20px; padding: 0 10px; }
+.panel.zen .panel-head .btn[hidden] { display: none; }
+.panel.zen .panel-head .zen-sign { min-height: 44px; padding: 0 16px; font-size: 17px; background: var(--accent); color: var(--on-accent); margin-right: 6px; }
+.zen-track { flex: 1; min-width: 0; font-size: 17px; color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zen-stage { flex: 1 1 auto; min-height: 0; background: #000; display: flex; align-items: center; justify-content: center; }
+.zen-note { max-width: 720px; padding: 24px; font-size: 20px; line-height: 1.4; text-align: center; color: #9aa0aa; }
+.zen-note.error { color: var(--red); }
+.edit-bar > .btn[hidden] { display: none; }
 /* Edit bar: floats over the (inert) panel bodies, clear of the headers. */
 .edit-bar {
   position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 20;
@@ -533,6 +590,12 @@ body.after-hours.dim-lifted .dim { opacity: 0; }
 .ace-run-bar { margin-top: 0; height: 6px; }
 .ace-tonight[data-state="paused"] .ace-run-bar > i { background: var(--amber); }
 .ace-run-btn { flex: 0 0 auto; min-height: 44px; font-size: 16px; }
+.ace-comfy { flex: 0 0 auto; min-height: 44px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+.ace-comfy .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--fg-faint); }
+.ace-comfy[data-state="up"] .dot { background: var(--ok); }
+.ace-comfy[data-state="down"] .dot { background: var(--amber); }
+.ace-comfy[data-state="starting"] .dot, .ace-comfy[data-state="stopping"] .dot { background: var(--amber); animation: ace-blink 1s steps(2) infinite; }
+@keyframes ace-blink { 50% { opacity: .2; } }
 
 .ace-overlay { position: absolute; inset: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 70%, transparent); display: flex; align-items: stretch; padding: 10px; }
 .ace-sheet { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; overflow: auto; }

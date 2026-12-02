@@ -5,9 +5,35 @@
 // player actions. Playback itself is an <audio> element in the renderer panel.
 // Play events that cannot be delivered wait in memory (and the db, so a restart
 // keeps them) and are flushed when the server is back.
+//
+// Also watches the headless ComfyUI that doomgen renders with (task "Doomgen
+// ComfyUI", doomgen/scripts/install-comfy-task.ps1) and can stop or start it:
+// stopping ends the task and its supervisor tree (the supervisor would restart
+// a bare ComfyUI), starting runs the task again. Windows only. Mock mode
+// (ace.comfy.mock or DOOMBAR_COMFY=mock) fakes all of it: no probe, no processes.
+const { execFile } = require('node:child_process');
 const { Service } = require('./base');
 
 const MAX_OFFLINE_EVENTS = 500;
+const COMFY_POLL_MS = 15000;
+const COMFY_START_MS = 180000; // "starting" until it answers, or give up
+
+// Ends the task, then whatever is left of its supervisor tree, then a ComfyUI
+// still on our port (Comfy Desktop's own ComfyUI uses another port).
+const stopScript = (task, port) => `
+$ErrorActionPreference = 'SilentlyContinue'
+Stop-ScheduledTask -TaskName '${task}'
+Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'comfy-supervisor' } | ForEach-Object { taskkill.exe /PID $_.ProcessId /T /F | Out-Null }
+Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'main\\.py' -and $_.CommandLine -match '--port ${port}(\\s|$)' } | ForEach-Object { taskkill.exe /PID $_.ProcessId /T /F | Out-Null }
+`;
+const startScript = (task) => `$ErrorActionPreference = 'Stop'; Start-ScheduledTask -TaskName '${task}'`;
+
+const powershell = (script) => new Promise((resolve, reject) => {
+  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 30000 }, (err, stdout, stderr) => {
+    if (err) reject(new Error(String(stderr || err.message).trim().split('\n')[0]));
+    else resolve(stdout);
+  });
+});
 
 class AceService extends Service {
   constructor(opts) {
@@ -20,6 +46,13 @@ class AceService extends Service {
     this.backoff = 1000;
     this.reconnectTimer = null;
     this.outbox = (this.db && this.db.kvGet('ace.outbox', [])) || [];
+    const comfy = cfg.comfy || {};
+    this.comfyUrl = String(comfy.url || 'http://127.0.0.1:8188').replace(/\/+$/, '');
+    this.comfyPort = Number(new URL(this.comfyUrl).port) || 8188;
+    this.comfyTask = String(comfy.task || 'Doomgen ComfyUI').replace(/'/g, '');
+    this.comfyMock = comfy.mock || process.env.DOOMBAR_COMFY === 'mock' ? { up: true } : null;
+    this.comfyControl = comfy.control !== false && (!!this.comfyMock || process.platform === 'win32');
+    this.comfyBusy = null; // { phase: 'stopping' | 'starting', until }
     this.state = {
       base: this.base,
       online: false,
@@ -28,16 +61,20 @@ class AceService extends Service {
       run: null,
       next: null,
       queued: this.outbox.length,
+      comfy: { state: 'unknown', control: this.comfyControl, error: null },
     };
   }
 
   async onStart() {
     this.setState({}, { touch: false });
     this.connect();
+    this.comfyTimer = setInterval(() => this.checkComfy(), COMFY_POLL_MS);
+    this.checkComfy();
   }
 
   async onStop() {
     clearTimeout(this.reconnectTimer);
+    clearInterval(this.comfyTimer);
     if (this.ws) { try { this.ws.close(); } catch { /* ignore */ } this.ws = null; }
   }
 
@@ -131,6 +168,46 @@ class AceService extends Service {
     }
   }
 
+  // --- ComfyUI ---------------------------------------------------------------------
+
+  async checkComfy() {
+    let up = false;
+    if (this.comfyMock) up = this.comfyMock.up;
+    else try { up = (await fetch(this.comfyUrl + '/system_stats', { signal: AbortSignal.timeout(3000) })).ok; } catch { /* down */ }
+    const busy = this.comfyBusy;
+    let state = up ? 'up' : 'down';
+    if (busy && Date.now() < busy.until && (busy.phase === 'starting' ? !up : up)) state = busy.phase;
+    else this.comfyBusy = null;
+    this.setComfy({ state });
+  }
+
+  setComfy(patch) {
+    this.setState({ comfy: { ...this.state.comfy, ...patch } }, { touch: false });
+  }
+
+  async comfyRun(phase, script) {
+    if (!this.comfyControl) throw new Error('ComfyUI control is off');
+    this.log.info(`ComfyUI: ${phase}`);
+    this.comfyBusy = { phase, until: Date.now() + (phase === 'starting' ? COMFY_START_MS : 30000) };
+    this.setComfy({ state: phase, error: null });
+    try {
+      if (this.comfyMock) setTimeout(() => { this.comfyMock.up = phase === 'starting'; }, phase === 'starting' ? 6000 : 1500);
+      else await powershell(script);
+    } catch (e) {
+      this.comfyBusy = null;
+      this.log.warn(`ComfyUI ${phase} failed:`, e.message);
+      this.setComfy({ error: e.message });
+      await this.checkComfy();
+      throw e;
+    }
+    // Poll quickly until it settles; the regular poll takes over after that.
+    for (let i = 0; i < 12 && this.comfyBusy; i++) {
+      await new Promise((r) => setTimeout(r, phase === 'starting' && !this.comfyMock ? 5000 : 1000));
+      await this.checkComfy();
+    }
+    return { ok: true };
+  }
+
   // --- offline event queue (FR-96) ---------------------------------------------
 
   saveOutbox() {
@@ -208,6 +285,9 @@ class AceService extends Service {
 
     pauseRun: async () => { await this.api('POST', '/api/runs/pause', {}); await this.refreshTonight(); return { ok: true }; },
     resumeRun: async () => { await this.api('POST', '/api/runs/resume', {}); await this.refreshTonight(); return { ok: true }; },
+
+    comfyStop: async () => this.comfyRun('stopping', stopScript(this.comfyTask, this.comfyPort)),
+    comfyStart: async () => this.comfyRun('starting', startScript(this.comfyTask)),
 
     // FR-98: the browser opens Studio on the track, or on its theme.
     openStudio: async ({ track_id, theme_id } = {}) => {

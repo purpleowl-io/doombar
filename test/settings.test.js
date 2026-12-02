@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { sanitizeSettings } = require('../main/settings');
+const { sanitizeSettings, panelFaces } = require('../main/settings');
 
 test('settings: unknown sections and junk are dropped', () => {
   assert.equal(sanitizeSettings(null), null);
@@ -65,6 +65,19 @@ test('settings: panel views for slack, email, calendar; audio flips to ace', () 
   assert.deepEqual(sanitizeSettings({ views: { audio: 'ace' } }).views, { audio: 'ace' });
   assert.equal(sanitizeSettings({ views: { slack: 'zen' } }), null);
   assert.equal(sanitizeSettings({ views: { slack: 'ace' } }), null);
+});
+
+test('settings: faces.<panel> adds face views; panels with views of their own take none', () => {
+  const faces = { system: ['weather', 'weather', 'system', 'slack'], slack: ['weather'], timers: [] };
+  assert.deepEqual(panelFaces(faces, 'system'), ['weather']);
+  assert.deepEqual(panelFaces(faces, 'slack'), []);
+  assert.deepEqual(panelFaces(undefined, 'system'), []);
+  assert.deepEqual(sanitizeSettings({ views: { system: 'weather' } }, { faces }).views, { system: 'weather' });
+  assert.deepEqual(sanitizeSettings({ views: { system: 'normal' } }, { faces }).views, { system: 'normal' });
+  assert.equal(sanitizeSettings({ views: { system: 'weather' } }), null);
+  assert.equal(sanitizeSettings({ views: { system: 'slack' } }, { faces }), null);
+  assert.equal(sanitizeSettings({ views: { timers: 'normal' } }, { faces }), null);
+  assert.equal(sanitizeSettings({ views: { slack: 'weather' } }, { faces }), null);
 });
 
 test('settings: calendar focusHours clamped to 0.25..24', () => {

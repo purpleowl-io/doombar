@@ -15,7 +15,7 @@ const { ServiceHost } = require('./service-host');
 const { DisplaySchedule } = require('./display-schedule');
 const { sanitizeLayout } = require('./layout');
 const { themePatch, themeInfo } = require('./themes');
-const { sanitizeSettings } = require('./settings');
+const { sanitizeSettings, panelFaces } = require('./settings');
 
 const log = scoped('main');
 const APP_ID = 'io.purpleowl.doombar';
@@ -140,6 +140,7 @@ async function boot() {
   const { SlackService } = require('../services/slack');
   const { AudioService } = require('../services/audio');
   const { AceService } = require('../services/ace');
+  const { WeatherService } = require('../services/weather');
 
   const ctors = {
     ace: AceService,
@@ -149,13 +150,17 @@ async function boot() {
     email: EmailService,
     slack: SlackService,
     audio: AudioService,
+    weather: WeatherService,
+    zen: require('../services/zen').ZenService,
   };
   const enabled = new Set((config.get('layout') || []).map((l) => l.panel));
+  if (config.get('zen')) enabled.add('zen'); // zen mode: a panel only while zen.on, the service always
   if (config.get('ace') && enabled.has('audio')) enabled.add('ace'); // the ACE face of the audio panel
+  for (const panel of [...enabled]) for (const f of panelFaces(config.get('faces'), panel)) enabled.add(f); // faces.<panel>: the panel's back faces
   for (const [name, Ctor] of Object.entries(ctors)) {
     if (!enabled.has(name)) continue;
     try {
-      host.add(new Ctor({ config: config.get(), db, notify, openExternal }));
+      host.add(new Ctor({ config: config.get(), db, notify, openExternal, getWindow: () => win, saveConfig: (patch) => config.save(patch) }));
     } catch (e) {
       log.error(`could not construct ${name}:`, e.message);
     }
@@ -195,7 +200,7 @@ async function boot() {
       }
       if (name === 'setView') {
         // Tap on a panel header: normal / focus / more for that panel.
-        const patch = sanitizeSettings({ views: { [payload && payload.panel]: payload && payload.view } });
+        const patch = sanitizeSettings({ views: { [payload && payload.panel]: payload && payload.view } }, { faces: config.get('faces') });
         if (!patch || !patch.views) return { error: 'bad view' };
         config.save({ views: patch.views });
         log.info('view saved:', JSON.stringify(patch.views));
@@ -248,6 +253,8 @@ async function boot() {
   });
   schedule.on('state', (s) => host.send('display', { service: 'display', status: 'connected', lastUpdated: Date.now(), data: s }));
   schedule.on('blanked', (blanked) => host.setSlow(blanked ? (config.get('display').blankedPollFactor || 5) : 1));
+  // The zen video is a view on top of the page, so the blank overlay cannot cover it.
+  schedule.on('blanked', (blanked) => { if (host.services.has('zen')) host.action('zen', 'blanked', { blanked }); });
 
   // The audio visualizer asks for getDisplayMedia; answer with system loopback audio
   // (Windows only) and a throwaway screen track the renderer stops immediately.
@@ -314,7 +321,7 @@ async function boot() {
 let alerts = null;
 
 // Global hotkeys: timers.hotkey starts the default timer, unreadAlert.snoozeHotkey
-// (Ctrl+Alt+S unless set; "" turns it off) toggles the alert snooze.
+// (Ctrl+Alt+S unless set; "" turns it off) toggles the alert snooze; the rest below.
 const currentHotkeys = new Map(); // id -> accelerator
 function registerHotkeys(config, host) {
   const snooze = (config.get('unreadAlert') || {}).snoozeHotkey;
@@ -322,6 +329,21 @@ function registerHotkeys(config, host) {
     timer: [(config.get('timers') || {}).hotkey, () => host.action('timers', 'startDefault')],
     snooze: [snooze === undefined ? 'Ctrl+Alt+S' : snooze, () => alerts && alerts.toggle()],
   };
+  // Zen mode on/off (zen.hotkey, Ctrl+Alt+Z unless set; "" turns it off).
+  if (host.services.has('zen')) {
+    const key = (config.get('zen') || {}).hotkey;
+    wanted.zen = [key === undefined ? 'Ctrl+Alt+Z' : key, () => host.action('zen', 'toggle')];
+    // Next video / skip ahead zen.forwardSeconds (zen.hotkeys; "" turns one off).
+    const keys = { next: 'Ctrl+Alt+N', forward: 'Ctrl+Alt+F', ...((config.get('zen') || {}).hotkeys || {}) };
+    wanted['zen-next'] = [keys.next, () => host.action('zen', 'next')];
+    wanted['zen-forward'] = [keys.forward, () => host.action('zen', 'forward')];
+  }
+  // Mark everything read (slack.markReadHotkey, email.markReadHotkey; "" turns one off).
+  for (const [name, fallback] of [['slack', 'Ctrl+Alt+K'], ['email', 'Ctrl+Alt+E']]) {
+    if (!host.services.has(name)) continue;
+    const key = (config.get(name) || {}).markReadHotkey;
+    wanted[`${name}-read`] = [key === undefined ? fallback : key, () => host.action(name, 'markAllRead')];
+  }
   // ACE player: like / dislike / broken (hiss, noise, garble) on the current track.
   if (host.services.has('ace')) {
     const keys = { like: 'Ctrl+Alt+L', dislike: 'Ctrl+Alt+D', broken: 'Ctrl+Alt+B', ...((config.get('ace') || {}).hotkeys || {}) };

@@ -253,6 +253,13 @@ class EmailService extends Service {
       for (const i of list) { const m = this.messages.get(i); if (m) m.unread = false; }
       this.publish();
     },
+    // Global hotkey (email.markReadHotkey): every unread message that is loaded.
+    markAllRead: async () => {
+      const ids = [...this.messages.values()].filter((m) => m.unread).map((m) => m.id);
+      if (ids.length) await this.actions.markRead({ ids });
+      this.log.info(`marked ${ids.length} message(s) read`);
+      return { ok: true, count: ids.length };
+    },
     archive: async ({ id }) => {
       for (const [acct, raw] of this.byAccount([String(id)])) {
         const e = this.source(acct);
